@@ -1,20 +1,22 @@
+// Websocket Servers
+// --------------------
+
+// Imports
 import {WebSocketServer} from "ws";
-
 import {ClientQuery} from "./db.cjs";
-
 import crypto from "crypto-js";
+import {writeFile} from "fs";
 
-import {write, writeFile} from "fs";
-
-// write to files
-
-// IMPORT PARAMS for DH... use multiple .envs ??????
-
-
-// get vars from .env !!!
+// Environmental Variables
 const dhPrime = BigInt(process.env.PRIME);
 const dhBase = BigInt(process.env.BASE);
 
+// Initialises a key for global use in encrypting keys for storage on the backend.
+// This is to try and uphold E2EE (End to End Encryption).
+writeFile(".env", `SYSTEM_KEY=${crypto.lib.WordArray(16)}`);
+
+
+// TEMPWS: used for logging in and authenticating.
 const tempws = new WebSocketServer({port:80});
 
 tempws.on('connection', function connection(ws) {
@@ -23,68 +25,65 @@ tempws.on('connection', function connection(ws) {
         console.log('received %s', data);
         const sentData = JSON.parse(data);
 
-        // LOGIN
+        // CODE 0 => User Login
         if (sentData.code === 0) {
             var passwordDigest = crypto.createHash("sha-256").update(sentData.password).digest("hex");
             var userInformation = queries.get(-1).checkIfValidUser(sentData.username, passwordDigest);
            
-            // error has occurred !!!!
+            // Checks whether user is valid: Only returns the error label if not (length = 1).
             if (userInformation.length === 2) {
                 ws.send(JSON.stringify({
                     code: 0,
                     id: userInformation[1]
                 }));
+
             } else {
                 // error has occurred !!!!
                 ws.send(JSON.stringify({
                     code: 0,
                     error: userInformation[0]
                 }));
-            }
-           
-            
-            // login in + instantiate new client object!!!
+
+            };
         };
         
-        // SIGN UP
+        // CODE 2 => User Sign Up
         if (sentData.code === 1) {
+            // Hashes the password.
             var passwordDigest = crypto.createHash("sha-256").update(sentData.password).digest("hex");
+            
             var id = queries.get(-1).createUser(sentData.username, sentData.passwordDigest);
             
+            // Checks to see whether the Username is taken (if so, ID is the error label).
             if (typeof id !== "number") {
                 ws.send(JSON.stringify({
                     code: 1,
                     error: id,
                 }));
+
             } else {
                 ws.send(JSON.stringify({
-                code: 1,
-                id: id,
-            }));
-            }
+                    code: 1,
+                    id: id,
+                }));
+            };
         };
-
-
-    })
-
-
+    });
 });
 
+tempws.on();
 
+// WSS: used for all authenticated user communications.
 const wss = new WebSocketServer({port:8080});
 
+// Client Maps
 const clients = new Map();
-
-// -1 can be the "default" index or something - restrict it?
 const queries = new Map();
+
+// -1 is the default, "ghost" user id - used for database access.
 queries.set(-1, new ClientQuery(id));
-// SEND A CODE AS WELL TO FLAG WHAT YOU WANT TO DO !!!
 
 wss.on('connection', function connection(ws) {
-    
-    clients.set(id, ws);
-    queries.set(id, new ClientQuery(id));
-    id++;
     
     ws.on('message', function message(data) {
         console.log('received %s', data);
@@ -93,59 +92,72 @@ wss.on('connection', function connection(ws) {
         var code = sentData.code;
         let senderId = sentData.code;
 
-        // DH params
+        // CODE 110 => Connection Open
         if (code === 110) {
+            // Upon connecting for the first time, add objects to the maps.
+            clients.set(this.senderId, ws);
+            queries.set(senderId, new ClientQuery(senderId));
+            
+            // Get Diffie Hellman parameters.
             sentData.prime = dhPrime;
             sentData.base = dhBase;
-            clients.get(senderId).send(JSON.stringify(sentData));
-        }
 
-        // DH start
+            clients.get(senderId).send(JSON.stringify(sentData));
+        };
+
+        // CODE 111 => DH Start
         if (code === 111) {
             let recipientId = sentData.recipientId;
             clients.get(recipientId).send(JSON.stringify(sentData));
     
         };
 
-        // DH keys
+        // CODE 112 => DH Keys
         if (code === 112) {
             let recipientId = sentData.recipientId;
-            sentData.reqReceived = false;
             clients.get(recipientId).send(JSON.stringify(sentData));
         };
 
-        // send message + log to db + fetch key
+        // CODE 113 => HANDLE NEW MESSAGE
         if (code === 113) {
             let message = sentData.message;
             let recipientId = sentData.recipientId;
+            
             clients.get(recipientId).send(JSON.stringify(sentData));
-
             queries.get(senderId).updateMessages(senderId, recipientId, message, sentData.iv)
         };
 
-        // typical friend req - session key is uploaded as another code !
+        // CODE 114 => Add Friend Request
         if (code === 114) {
             let recipientId = sentData.recipientId;
+            let newFriend = queries.get(senderId).addFriendRequest(recipientId);
             
-            queries.get(senderId).addFriendRequest(recipientId);
-
-            // creating a thread: initialising DH exchange to generate a session key
-            clients.get(senderId).send(JSON.stringify({
-                code: 111,
-                friendId: recipientId,
-                reqReceived: true
-            }));
-
-        }
+            // Checks if friend request is mutual.
+            if (newFriend) {
+                // Start DH on user's device.
+                clients.get(senderId).send(JSON.stringify({
+                    code: 111,
+                    friendId: recipientId,
+                    reqReceived: true
+                }));
+                
+                // Start DH on recipient's device.
+                clients.get(recipientId).send(JSON.stringify({
+                    code: 111,
+                    friendId: senderId
+                }));
+            };
+        };
 
         // check for friend req
+        // CODE 115 => Check Friend Requests
         if (code === 115) {
             let reqs = queries.get(senderId).getReceivedFriendRequests();
             let earliestDate = sentData.earliestDate;
-
             let reqArray = [];
 
             let counter = 0;
+            // Stores all requests beyond a certain date.
             while (reqs[counter].sent_at > earliestDate) {
                 reqArray.push(reqs[counter].userName)
                 counter += 1
@@ -155,61 +167,64 @@ wss.on('connection', function connection(ws) {
                 code: 115,
                 senderId: senderId,
                 reqs: reqArray
-            }
-            ));
+            }));
+        };
         
-        // recent messages
+        // CODE 116 => Edit Chat List
         if (code === 116) {
-            
             var chats = queries.get(senderId).getRecentChatUser(senderId);
-                
             var recentUsernames = queries.get(senderId).getUserNames(chats.map(x => x.user_id));
             var recentMessages = [];
-
             var sessionKeys = []
 
-            // gets first message + who sent it + iv !!!
+            // Gets the most recent messages for the respective chats, who sent them, and their IVs.
             for (i in chats) {
                 recentMessages.push(queries.get(senderId).getLastMessageAndSender(senderId, chats[i].user_id));
                 sessionKeys.push(process.env[`SESSION_KEY_${queries.get(senderId).getThread(senderId, recentMessages[i].getUserNames)}`])
             }
             
-            // on the client side:
-            // loop through the chats list
-            // clone the template element
-            // edit it to add usernames, who sent the recent message, and the first part of the message itself
-            // update the site !
-
-            //this may involve a few queries - i may need to look at this again and adjust
-
-            //getting the session key like this is EXTREMELY BAD PRACTICE but i have to do it now ig
-            
+            // EDIT THIS !!!!
             clients.get(senderId).send(JSON.stringify({
                 code: 116,
                 recentUsers: recentUsernames,
                 recentMessages: recentMessages,
                 sessionKey: sessionKeys
             }));
-        }
-
-        if (code === 117) {
-            // CHECK THIS !!!
-            writeFile(".env", `SESSION_KEY_${queries.get(senderId).getThread(senderId, sentData.recipientId).thread_id}: ${sentData.key}`);
         };
 
-        }
+        // CODE 117 => Get Session Key Decryption Info
+        if (code === 117) {
+            var dates = clients.get(this.senderId).getRegisteredDates(sentData.recipientId);
+            dates = [dates[0].registered_at, dates[1].registered_at];
+            
+            clients.get(senderId).send(JSON.stringify({
+                code: 117,
+                dates: dates,
+                systemKey: process.env.SYSTEM_KEY
+            }));
+        };
 
+        // CODE 118 => Store Session Key
+        if (code === 118) {
+            // Keys are encrypted, preserving E2EE
+            writeFile(".env", `SESSION_KEY_${queries.get(senderId).getThread(senderId, sentData.recipientId)[0].thread_id}: ${sentData.key}`);
+            clients.get(sentData.recipientId).send(JSON.stringify({sentData}));
+        };
+
+        // CODE 119 => Get Session Key
+        if (code === 119) {
+            var key = process.env[`SESSION_KEY_${queries.get(senderId).getThread(senderId, sentData.recipientId)}`];
+            clients.get(senderId).send(JSON.stringify({
+                code: 119,
+                encryptedKey: key
+            }));
+        };
+
+        // if (code === 120) {
+        //     var threadId = queries.get(this.senderId).getThread(senderId, sentData.recipientId)[0].thread_id;
+        
+        // }
     });
-
 });
-wss.on()
 
-
-
-
-
-
-// NOTES TO SELF
-// SORT NOTIFS 
-// SORT LOGIN SCREEN YAY EZ
-// CHANGE UI SLIGHTLY
+wss.on();

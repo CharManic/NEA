@@ -4,6 +4,7 @@ CREATE TABLE users (
 user_id INT PRIMARY KEY NOT NULL,
 username TEXT NOT NULL,
 passwordHash VARCHAR(255)
+registered_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE settings (
