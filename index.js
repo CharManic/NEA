@@ -6,6 +6,7 @@ const socket = new WebSocket('ws://localhost:80');
 
 // Exports
 export let id;
+export let authUsername;
 
 // Buttons
 let loginButton = document.getElementById("loginButton");
@@ -32,6 +33,7 @@ socket.addEventListener('message', (event) => {
         // Start up the main page if one hasn't.
         if (!sentData.error) {
             id = sentData.id;
+            username = sentData.username;
             window.open("/index.html", "_self");
 
         } else {

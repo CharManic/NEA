@@ -34,7 +34,8 @@ tempws.on('connection', function connection(ws) {
             if (userInformation.length === 2) {
                 ws.send(JSON.stringify({
                     code: 0,
-                    id: userInformation[1]
+                    id: userInformation[1],
+                    username: sentData.username
                 }));
 
             } else {
@@ -146,7 +147,9 @@ wss.on('connection', function connection(ws) {
                     code: 111,
                     friendId: senderId
                 }));
-            };
+            } else {
+                clients.get(recipientId).send(JSON.stringify({sentData}));
+            }
         };
 
         // check for friend req
@@ -220,10 +223,26 @@ wss.on('connection', function connection(ws) {
             }));
         };
 
-        // if (code === 120) {
-        //     var threadId = queries.get(this.senderId).getThread(senderId, sentData.recipientId)[0].thread_id;
-        
-        // }
+        if (code === 120) {
+            var userId = queries.get(senderId).getFriendId(sentData.username);
+            if (!userId) {
+                clients.get(senderId).send(JSON.stringify({
+                    code: 120,
+                    idExists: false,
+                }));
+            } else {
+                clients.get(senderId).send(JSON.stringify({
+                    code: 120,
+                    idExists: true,
+                    id: userId[0].userId
+                }))
+            }
+        }
+
+        if (code === 121) {
+            queries.get(senderId).removeFriend(sentData.friendId);
+        }
+
     });
 });
 

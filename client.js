@@ -1,37 +1,50 @@
-const socket = new WebSocket("ws://localhost:8080");
-
-import {Queue, Stack} from "./data-structs.js";
+import {Queue} from "./data-structs.js";
 
 import crypto, { encrypt } from "crypto-js";
 
-import {id} from "./index.js";
+import {id, username} from "./index.js";
 
-
-// general listeners 
-
-
-// for (const chat in document.querySelectorAll(".chat-box")) {
-//     chat.addEventListener("click", () => {
-//             for (const otherChats in document.querySelectorAll(".chat-box")) {
-//                 otherChats.classList.remove("active");
-//             };
-//         /// this needs a rework - gotta add them per each one i reckon
-//             chat.classList.add("active");
-//             chatHeader = document.getElementById("header-content");
-           
-//     });
-// };
+// general listeners
 
 document.getElementById("send-message").addEventListener("click", () => {
     const input = document.getElementById("message-input");
     const message = input.value.trim();
-    if (message !== '') {
+    if (message !== "") {
         var friendId = document.getElementsByClassName("active")[0].id;
         clientObject.sendMessage(friendId, message);
     }
 });
 
+document.getElementById("add-button").addEventListener("click", () => {
+    const input = document.getElementById("add-user");
+    const user = input.value.trim();
+    if (user !== "") {
+        clientObject.validateId(user);
+    };
+});
 
+document.getElementById("unfriend-button").addEventListener("click", () => {
+    document.getElementById("unfriend-button").classList.toggle("hidden");
+    document.getElementById("confirm-button").classList.toggle("hidden");    
+    
+    setTimeout(() => {
+        document.getElementById("unfriend-button").classList.toggle("hidden");
+        document.getElementById("confirm-button").classList.toggle("hidden");
+    }, 5000);
+});
+
+document.getElementById("confirm-button").addEventListener("click", () => {
+    var friendId = document.getElementsByClassName("active")[0].id;
+    clientObject.unfriend(friendId);
+});
+
+document.getElementById("signout-button").addEventListener("click", () => {
+    clientObject = null;
+    id = null;
+    username = null;
+    window.open("/login-screen.html", "_self");
+
+});
 
 
 // socket listeners
@@ -44,8 +57,6 @@ socket.addEventListener("open", (event) => {
     });
 
 });
-
-
 
 // any communications received by the client is caught here and dealt with
 socket.addEventListener ("message", (event) => {
@@ -69,7 +80,11 @@ socket.addEventListener ("message", (event) => {
     };
 
     if (code === 113) {
-        clientObject.receivedMessage()
+        clientObject.receivedMessage();
+    };
+
+    if (code === 114) {
+        clientObject.addFriendRequest(sentData.username, sentData.senderId);
     }
 
     if (code === 115) {
@@ -94,6 +109,22 @@ socket.addEventListener ("message", (event) => {
         clientObject.encryptedKey = sentData.encryptedKey;
     };
 
+    if (code === 120) {
+        var error = document.getElementById("invalid-id");
+        if (sentData.idExists) {
+            
+            if (error.classList.contains("hidden")) {
+                error.classList.toggle("hidden");
+            };
+            
+            clientObject.sendFriendReq(sentData.id);
+        } else {
+            if (!(error.classList.contains("hidden"))) {
+            error.classList.toggle("hidden");
+            };
+        }
+    }
+
 });
 
 
@@ -103,8 +134,6 @@ socket.addEventListener ("message", (event) => {
 //       GET EVERYTHING SET BACK UP AGAIN AFTER DISCONNECTING !
 //       WEBSOCKET DISCONNECT CASES
 //       EVENTLOOP
-//       PROPER FRIEND REQUESTING
-//       DELETING AND EDITING MESSAGES ???
 
 class Client {
     #id;
@@ -112,8 +141,11 @@ class Client {
 
         this.#id = id;
         
+        this.socket;
+
         // DH attributes
         this.fetchedKey;
+        this.username = username
         this.p;
         this.b;
 
@@ -129,6 +161,7 @@ class Client {
         // this will have queues in it !!
         this.newChatQueues = new Map()
         this.actionsOnHold = new Queue(10);
+        
     }
     
     getId() {
@@ -255,12 +288,14 @@ class Client {
             };
 
             this.newChatQueues(friendId).enqueue(message);
+
+
         };
     };
 
     addReceivedMessageElement(message) {
         const messageThread = document.getElementById("thread")
-        const messageTemp = document.getElementById("message-template");
+        const messageTemp = document.getElementById("message-received-template");
         const messageElement = document.importNode(messageTemp, true);
         
         messageElement.className = "message received";
@@ -276,10 +311,9 @@ class Client {
 
         if (message !== "") {
             const messageThread = document.getElementById("thread")
-            const messageTemp = document.getElementById("message-template");
+            const messageTemp = document.getElementById("message-sent-template");
             const messageElement = document.importNode(messageTemp, true);
             
-            messageElement.className = "message sent";
             messageElement.getElementById("message-contents").textContent = message;
             messageThread.appendChild(messageElement);
 
@@ -336,26 +370,66 @@ class Client {
             code: 114,
             senderId: this.getId(),
             recipientId: friendId,
+            username: this.username,
+        });
+    };
+
+    receiveFriendReq(friendName, friendId) {
+        const requestTemp = document.getElementById("template-req");
+        const requestElement = document.importNode(requestTemp, true);
+
+        requestElement.getElementById("username").textContent = `Add ${friendName}?`
+        requestElement.getElementsByClassName("req-box")[0].id = friendId;
+        document.getElementById("req-list").appendChild(requestElement);
+
+        requestElement.getElementById("accept-button").addEventListener("click", (event) => {
+            this.innerHTML = " ";
+            this.remove();
+            this.sendFriendReq(event.currentTarget.parentElement.id);
         });
 
-    }
+        requestElement.getElementById("reject-button").addEventListener("click", (event) => {
+            this.innerHTML = " ";
 
-    // async checkForRecentReqs(friendId) {
-    //     // friend reqs
-    //     await this.socketCall({
-    //         code: 115,
-    //         senderId: this.getId(),
-    //         recipientId: friendId,
-    //         earliestDate: this.previousTimestamp
-    //     });
+            this.remove();
+        });
+    };
 
-    //     // slight oversight here - perhaps in the future i can make a sep menu
-    //     // as opposed to simply pushing all of them onto the stack
-    //     if (this.friendReqs) {
-    //         this.notifications.push();
-    //     };
+    async validateId(username) {
+        await this.socketCall({
+            code: 120,
+            senderId: this.getId(),
+            username: username
+        })
+    };
+  
+    async unfriend(friendId) {
 
-    // }  
+        // unfriending somebody will:
+        // 
+
+        var chatBox = document.querySelector(`[data-id=${friendId}]`);
+        chatBox.classList.toggle("active");
+        chatBox.nextSibling.classList.toggle("active");
+        chatBox.innerHTML = " ";
+        chatBox.remove();
+
+
+
+
+
+
+
+
+
+
+
+        await this.socketCall({
+            code: 121,
+            senderId: this.getId(),
+            friendId: friendId
+        });
+    };
 
     // might need to have another think about the logic here ...
     async initialiseChatList() {
@@ -374,7 +448,7 @@ class Client {
 
             for (let i = 0; i < 10; i ++) {
                 var cloneChat = document.importNode(chatUser, true);
-                cloneChat.getElementById("username").innerHTML = this.recentChats[0][i].username;
+                cloneChat.getElementsByClassName("username")[0].innerHTML = this.recentChats[0][i].username;
                 cloneChat.id = this.recentChats[0][i].user_id;
 
                 // how many new messages !!
@@ -417,7 +491,7 @@ class Client {
                     };
                 });
                 
-                cloneChat.getElementById("message-preview").textContent = `${messagePreviewSender}${this.recentChats[1][i].message}`;
+                cloneChat.getElementsByClassName("message-preview")[0].textContent = `${messagePreviewSender}${this.recentChats[1][i].message}`;
                 chatContainer.appendChild(cloneChat);
 
 

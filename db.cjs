@@ -296,6 +296,25 @@ class ClientQuery {
         return (connection.query(query, [userIds]));
     };
 
+    getFriendId(username) {
+
+
+        var query = `SELECT user_id FROM users WHERE username = ?`;
+        return (connection.query(query, [username]));
+
+    };
+
+    removeFriend(friendId) {
+
+
+        var query = `DELETE FROM friends WHERE 
+                     (user_id = ? AND friend_id = ?) OR 
+                     (user_id = ? AND friend_id = ?)`;
+
+        connection.query(query, [this.getId(), friendId, friendId, this.getId()])
+
+    }
+
     getRegisteredDates(recipientId) {
         /**
          * Get the dates when the user and the recipient registered for the platform.

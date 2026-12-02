@@ -1,10 +1,6 @@
-/* NOTE: AI has been used to design the UI based on the illustrations I have made.
-         This is due to the time constraints present, plus I don't expect any marks for UI design.
-
-
-*/
 * {
     box-sizing: border-box;
+    border-radius: 0 !important; 
 }
 
 html, body {
@@ -17,7 +13,12 @@ html, body {
 }
 
 /* Main */
-.app-container {
+
+.hidden {
+    display: none;
+}
+
+#app-container {
     width: 100vw;
     height: 100vh;
     height: 100dvh;
@@ -27,66 +28,51 @@ html, body {
     padding: 0;
 }
 
-/* Top Navigation */
-.top-bar {
+
+/* Top */
+#top-bar {
     width: 100%;
     height: 65px;
     min-height: 65px;
-    display: flex;
+    display: grid;
+    grid-template-columns: 1fr 1fr 4fr;
     border: 3px solid black;
-    flex-shrink: 0;
 }
 
-.nav-item-custom {
-    display: flex;
+.nav-item {
+    display: grid;
     align-items: center;
+    margin-top: -2.5px !important;
     justify-content: center;
     border-right: 3px solid black;
     font-size: 22px;
 }
 
-.nav-chats {
-    width: 20%;
-}
 
-.nav-blogs {
-    width: 20%;
-}
-
-.nav-spacer {
-    width: 7%;
-}
-
-.nav-information {
-    flex: 1;
-}
-
-/* MAIN CONTENT */
-.main-content {
+#main-content {
     width: 100%;
-    flex: 1;
+    height:100%;
     min-height: 0;
-    display: flex;
+    display: grid;
+    grid-template-columns: 1fr 1fr 4fr;
     border: 3px solid black;
     border-top: 0;
     overflow: hidden;
 }
 
-/* LEFT SIDEBAR */
+/* Left */
 .sidebar {
-    width: 40%;
-    max-width: 165px;
-    min-width: 100px;
     display: flex;
     flex-direction: column;
     border-right: 3px solid black;
     min-height: 0;
 }
 
-/* CHAT LIST */
 #chat-list {
     flex: 1;
     min-height: 0;
+    height: 50%;
+
     overflow-y: auto;
     overflow-x: hidden;
     padding: 10px 20px;
@@ -100,7 +86,6 @@ html, body {
     box-sizing: border-box;
 
     border: 2px solid #222;
-    border-radius: 5px;
 
     display: flex;
     flex-direction: column;
@@ -112,10 +97,85 @@ html, body {
     transition: background 0.2s, border-color 0.2s;
 }
 
+.req-box {
+    width: 90%;
+    justify-self: center;
+    min-height: 65px;
+    margin-top: 7px;
+    padding: 10px 15px;
+    box-sizing: border-box;
+
+    border: 2px solid #222;
+
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    justify-content: center;
+
+    background: white;
+    transition: background 0.2s, border-color 0.2s;
+
+}
+
+#req-list {
+    flex: 1;
+    min-height: 0;
+    height: 50%;
+    overflow-y: auto;
+    overflow-x: hidden;
+}
+
+.req {
+    grid-column: span 2;
+}
+#accept-button {
+    margin-right: 5px;
+}
+#accept-button:hover, #reject-button:hover, #signout-button:hover, #unfriend-button:hover, #confirm-button {
+    background: #ddd !important;
+}
+
+#signout-container {
+    border-top: 3px solid #000; 
+    align-self: center; 
+    width: 100%; 
+    box-sizing: border-box; 
+    text-align: center; 
+    padding: 33px;
+    font-size: 20px;
+}
+
+#user-container {
+    border-top: 3px solid #000; 
+    width: 100%; 
+    align-items: center; 
+    box-sizing: border-box; 
+    text-align: center; 
+    justify-content: center;
+    display: grid;
+    grid-template-rows: 1fr 1fr;
+    gap: 5px;
+    padding: 18px 20px;
+    font-size: 20px;
+}
+
+#add-user {
+    height: 30px;
+}
+
+#add-button {
+    height: 25px;
+    font-size: 16px;
+    margin: 0 10px;
+}
+
 .username {
-    font-size: 22.5px;
+    font-size: 14px;
     font-weight: bold;
-    color: #555;
+    color: #555 !important;
+}
+
+.message-preview {
+    font-size : 12px;
 }
 
 .chat-box p {
@@ -134,46 +194,38 @@ html, body {
     border-color: #6b9cff;
 }
 
-/* USER INFORMATION */
-.user-information {
+#chat-header {
     height: 70px;
     min-height: 70px;
-    border-top: 3px solid black;
-    display: flex;
+    display: grid;
+    grid-template-columns: 2fr 1fr;
     align-items: center;
     justify-content: center;
-    font-size: 22px;
-    cursor: pointer;
+    /* font-size: 20px; */
     flex-shrink: 0;
+    padding: 0 10px;
+}
+
+#unfriend-button, #confirm-button {
+    margin-right: 10px;
 }
 
 .user-information:hover {
     background: #eeeeee;
 }
 
-/* CHAT SECTION */
-.chat-section {
+/* Chat */
+#chat-section {
     flex: 1;
     min-width: 0;
     min-height: 0;
-    height: 100%;
+    width: 100%;
     display: flex;
     flex-direction: column;
     padding: 15px 30px;
 }
 
-/* CHAT HEADER */
-.chat-header {
-    height: 45px;
-    min-height: 45px;
-    width: 40%;
-    border: 3px solid black;
-    margin-bottom: 10px;
-    flex-shrink: 0;
-}
-
-/* MESSAGE THREAD */
-.message-thread {
+#thread {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
@@ -184,7 +236,6 @@ html, body {
     gap: 15px;
 }
 
-/* MESSAGE BUBBLES */
 .message {
     border: 3px solid black;
     min-height: 40px;
@@ -202,8 +253,7 @@ html, body {
     align-self: flex-end;
 }
 
-/* MESSAGE INPUT AREA */
-.message-input-area {
+#message-form {
     min-height: 75px;
     display: flex;
     align-items: center;
@@ -211,21 +261,19 @@ html, body {
     flex-shrink: 0;
 }
 
-.message-input {
+#message-input {
     flex: 1;
     height: 45px;
-    border: 3px solid black;
-    border-radius: 0;
+    border: solid black;
 }
 
-.send-button {
+#send-message {
     height: 45px;
     min-width: 80px;
     border: 3px solid black;
-    border-radius: 0;
 }
 
-/* SCROLLBARS */
+/* Scrollbars */
 .chat-list::-webkit-scrollbar,
 .message-thread::-webkit-scrollbar {
     width: 9px;
@@ -234,7 +282,6 @@ html, body {
 .chat-list::-webkit-scrollbar-thumb,
 .message-thread::-webkit-scrollbar-thumb {
     background: #888;
-    border-radius: 5px;
 }
 
 .chat-list::-webkit-scrollbar-track,
@@ -242,78 +289,15 @@ html, body {
     background: #eeeeee;
 }
 
-/* FIREFOX SCROLLBARS */
-.chat-list,
-.message-thread {
-    scrollbar-width: thin;
-    scrollbar-color: #888 #eeeeee;
-}
-
-/* RESPONSIVE */
+/** Responsiveness */
 @media (max-width: 768px) {
 
-    .top-bar {
-        height: 55px;
-        min-height: 55px;
+    .nav-item {
+        font-size: 16px;
     }
 
-    .nav-item-custom {
-        font-size: 15px;
+    #user-information {
+        font-size: 14px ;
     }
-
-    .nav-chats {
-        width: 25%;
-    }
-
-    .nav-blogs {
-        width: 25%;
-    }
-
-    .nav-spacer {
-        width: 0;
-        display: none;
-    }
-
-    .sidebar {
-        width: 35%;
-        min-width: 110px;
-        max-width: none;
-    }
-
-    .chat-list {
-        padding: 8px;
-    }
-
-    .chat-box {
-        min-height: 48px;
-        font-size: 14px;
-    }
-
-    .user-information {
-        font-size: 14px;
-        min-height: 60px;
-        height: 60px;
-    }
-
-    .chat-section {
-        padding: 10px;
-    }
-
-    .chat-header {
-        width: 70%;
-    }
-
-    .message {
-        width: 85%;
-        font-size: 14px;
-    }
-
-    .message-input-area {
-        min-height: 65px;
-    }
-
-    .send-button {
-        min-width: 55px;
-        font-size: 13px;
-    }
+    
 }
