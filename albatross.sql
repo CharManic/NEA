@@ -1,30 +1,8 @@
-
-
 CREATE TABLE users (
 user_id INT PRIMARY KEY NOT NULL,
 username TEXT NOT NULL,
-passwordHash VARCHAR(255)
+passwordHash VARCHAR(255),
 registered_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE TABLE settings (
-user_id INT PRIMARY KEY,
-FOREIGN KEY (user_id) REFERENCES users(user_id),
-theme_id INT NOT NULL,
-isProfilePrivate BIT
-);
-
-CREATE TABLE feathers (
-feather_id INT PRIMARY KEY,
-user_id INT,
-FOREIGN KEY (user_id) REFERENCES users(user_id),
-feather_content TEXT NOT NULL
-);
-
-CREATE TABLE comments (
-PRIMARY KEY (feather_id, comment_id),
-comment_content TEXT NOT NULL,
-sent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE friends (
@@ -73,6 +51,7 @@ user_id INT,
 message_id INT,
 PRIMARY KEY (thread_id, message_id),
 FOREIGN KEY (thread_id) REFERENCES threads(thread_id),
+FOREIGN KEY (user_id) REFERENCES users(user_id),
 -- iv is used for aes w/ cryptojs btw
 iv INT,
 -- maybe encrypt this ????????????

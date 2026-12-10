@@ -3,7 +3,6 @@
 
 // Imports
 const mysql = require("mysql2");
-const fs = require("fs");
 
 // Database Connection
 const connection = mysql.createConnection({
@@ -19,9 +18,9 @@ connection.connect(function(err) {
 });
 
 // IDs
-let userId = 0;
+let userId = -1;
 let messageId = 0;
-let threadId = 0; 
+let threadId = -1; 
 
 
 
@@ -53,9 +52,9 @@ class ClientQuery {
         } else {
             // Adds a row to the table with several parameters.
             var query2 = `INSERT INTO users VALUES (?, ?, ?, ?)`;
+            userId ++;
             connection.query(query2, [userId, username, digest, Date.now()]);
             
-            userId ++;
             return userId;
         };
     };
@@ -137,10 +136,18 @@ class ClientQuery {
          */
         
         // Finds friend requests between two users.
-        var query1 = `SELECT * FROM friend_requests WHERE (user_id = ? AND friend_id = ?) OR (user_id = ? AND friend_id = ?)`;
+        
+        var query = `SELECT user_id FROM friend_requests WHERE friend_id = ?`;
+
+        // request already sent!
+        if(connection.query(query, [friendId])) {
+            return "Request already sent.";
+        };
+        
+        var query1 = `SELECT * FROM friend_requests WHERE (user_id = ? AND friend_id = ?)`;
         
         // Checks to see if request is mutual.
-        if (connection.query(query1, [friendId, this.getId(), this.getId(), friendId])) {
+        if (connection.query(query1, [friendId, this.getId()])) {
             
             // Removes friend requests.
             var query2 = `DELETE FROM friend_requests WHERE (user_id = ? AND friend_id = ?) OR (user_id = ? AND friend_id = ?)`;
@@ -167,6 +174,11 @@ class ClientQuery {
             connection.query(query7, [this.getId(), friend_id]);
             return false
         };
+    };
+
+    removeFriendRequest(friendId) {
+    var query2 = `DELETE FROM friend_requests WHERE (user_id = ? AND friend_id = ?)`;
+            connection.query(query2, [friendId, this.getId()]);
     };
 
     getThread(senderId, recipientId) {

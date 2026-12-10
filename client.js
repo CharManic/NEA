@@ -84,11 +84,7 @@ socket.addEventListener ("message", (event) => {
     };
 
     if (code === 114) {
-        clientObject.addFriendRequest(sentData.username, sentData.senderId);
-    }
-
-    if (code === 115) {
-        clientObject.friendReqs = sentData.reqs;
+        clientObject.receiveFriendReq(sentData.username, sentData.senderId);
     };
     
     if (code === 116) {
@@ -111,20 +107,11 @@ socket.addEventListener ("message", (event) => {
 
     if (code === 120) {
         var error = document.getElementById("invalid-id");
-        if (sentData.idExists) {
-            
-            if (error.classList.contains("hidden")) {
-                error.classList.toggle("hidden");
-            };
-            
-            clientObject.sendFriendReq(sentData.id);
-        } else {
-            if (!(error.classList.contains("hidden"))) {
+        error.textContent = sentData.error;
+        if (!(error.classList.contains("hidden"))) {
             error.classList.toggle("hidden");
-            };
-        }
-    }
-
+        };  
+    };
 });
 
 
@@ -153,15 +140,14 @@ class Client {
         this.INTERVAL = 50000;
         this.previousTimestamp = Date.now();
         
-        this.timeout = setTimeout(() => this.eventLoop(Date.now()), this.INTERVAL);
-        
         // General
         this.chatMap = new Map();
 
         // this will have queues in it !!
-        this.newChatQueues = new Map()
+        this.newChatQueues = new Map();
         this.actionsOnHold = new Queue(10);
         
+        this.initialiseChatList();
     }
     
     getId() {
@@ -201,6 +187,10 @@ class Client {
             key: publicKey.toString()
         });
 
+        while (!this.fetchedKey) {
+            await setTimeout(2000)
+        }
+
         let privateKey = this.modPow(this.fetchedKey, power, this.p);
         let hash = createHash("sha3-256");
         privateKey = hash.update(privateKey).digest("hex");
@@ -220,6 +210,7 @@ class Client {
                 key: encryptedKey
             });
             privateKey = "";
+            this.fetchedKey = "";
         };
     };
 
@@ -270,8 +261,8 @@ class Client {
                 recipientId: friendId,
         });
 
-        // we need the initial key !
-        var sessionKey = this.decrypt(this.encryptedKey, storageKey, "albatross");
+        // perhaps change the iv>??
+        var sessionKey = this.decrypt(this.encryptedKey, storageKey, `${this.getId() + friendId}`);
         this.encryptedKey = "";
         var message = this.decrypt(encryptedMessage, sessionKey, iv);
         
@@ -284,10 +275,10 @@ class Client {
             // basically the client can receive messages while not on the current chat
             // however if this happens we cannot necessarily add the chat so we've got to wait until we're on the chat.
             if (not(this.newChatQueues.has(friendId))) {
-                    this.newChatQueues.set(friendId, Queue(10));
+                    this.newChatQueues.set(friendId, Queue(100));
             };
 
-            this.newChatQueues(friendId).enqueue(message);
+            this.newChatQueues(friendId).enqueue([message, 1]);
 
 
         };
@@ -301,30 +292,47 @@ class Client {
         messageElement.className = "message received";
         messageElement.getElementById("message-contents").textContent = message;
         messageThread.appendChild(messageElement);
+    };
+
+    addSentMessageElement(message) {
+        const messageThread = document.getElementById("thread")
+        const messageTemp = document.getElementById("message-sent-template");
+        const messageElement = document.importNode(messageTemp, true);
+            
+        messageElement.getElementById("message-contents").textContent = message;
+        messageThread.appendChild(messageElement);
+
+        messageThread.scrollTop = messageThread.scrollHeight;
+        input.focus();
     }
 
     async sendMessage(friendId, message) {        
         
-        // front-end stuff
-        const input = document.getElementById("message-input");
-        const message = input.value.trim();
-
         if (message !== "") {
-            const messageThread = document.getElementById("thread")
-            const messageTemp = document.getElementById("message-sent-template");
-            const messageElement = document.importNode(messageTemp, true);
             
-            messageElement.getElementById("message-contents").textContent = message;
-            messageThread.appendChild(messageElement);
-
+            this.addSentMessageElement(message);
             var recipientId = document.getElementsByClassName("active")[0].id;
-            
+
+            if (not(this.newChatQueues.has(friendId))) {
+                    this.newChatQueues.set(friendId, Queue(100));
+            };
+
+            this.newChatQueues(friendId).enqueue([message, 0]);
+
             clientObject.sendMessage(recipientId, message);
 
-            // Scroll to latest message
-            thread.scrollTop = thread.scrollHeight;
-            input.focus();
+            // Scroll to latest messag
 
+            var storageKey = this.getStorageKey(friendId);
+            await this.socketCall({
+                    code: 119,
+                    senderId: this.getId(),
+                    recipientId: friendId,
+            });
+
+            // we need the initial key !
+            var sessionKey = this.decrypt(this.encryptedKey, storageKey, "albatross");
+            this.encryptedKey = "";
             // FIND OUT HOW TO GET THIS TO WORK BETTER !!!
             var iv = crypto.lib.WordArray(16);
             
@@ -355,17 +363,16 @@ class Client {
         };
 
         return value;
-    }
-    
-    eventLoop(timestamp) {
-        if (this.previousTimestamp == 0) {
-            this.initialiseChatList();
-        };
-
-    }
+    };
 
     async sendFriendReq(friendId) {
         // general friend req - this is also used to accept reqs too!
+
+        var error = document.getElementById("invalid-id");
+        if (error.classList.contains("hidden")) {
+            error.classList.toggle("hidden");
+        };
+
         await this.socketCall({
             code: 114,
             senderId: this.getId(),
@@ -395,13 +402,6 @@ class Client {
         });
     };
 
-    async validateId(username) {
-        await this.socketCall({
-            code: 120,
-            senderId: this.getId(),
-            username: username
-        })
-    };
   
     async unfriend(friendId) {
 
@@ -441,76 +441,66 @@ class Client {
         // insertbefore for changing position in list
 
         // first time loading up the site, just go add everyone there
-        if (document.getElementById("chat-list").childElementCount === 1) {
-            let chatUser = document.getElementById("template-chat");
-            let chatContainer = document.getElementById("chat-list");
-            let messagePreviewSender;
+        let chatUser = document.getElementById("template-chat");
+        let chatContainer = document.getElementById("chat-list");
+        let messagePreviewSender;
 
-            for (let i = 0; i < 10; i ++) {
-                var cloneChat = document.importNode(chatUser, true);
-                cloneChat.getElementsByClassName("username")[0].innerHTML = this.recentChats[0][i].username;
-                cloneChat.id = this.recentChats[0][i].user_id;
+        for (let i = 0; i < 10; i ++) {
+            var cloneChat = document.importNode(chatUser, true);
+            cloneChat.getElementsByClassName("username")[0].innerHTML = this.recentChats[0][i].username;
+            cloneChat.id = this.recentChats[0][i].user_id;
 
-                // how many new messages !!
+            // how many new messages !!
 
-                // we're gonna have to figure out how to get messages if they close the app
-                // check for no new messages
-                if (not(this.newChatQueues.has(this.recentChats[0][i].user_id))) {
-                    messagePreviewSender = "No new messages."
-                } else {
-                    messagePreviewSender = `+${this.newChatQueues.get(this.recentChats[0][i].user_id).length} new messages.`
+            // we're gonna have to figure out how to get messages if they close the app
+            // check for no new messages
+            if (not(this.newChatQueues.has(this.recentChats[0][i].user_id))) {
+                messagePreviewSender = "No new messages."
+            } else {
+                messagePreviewSender = `+${this.newChatQueues.get(this.recentChats[0][i].user_id).length} new messages.`
+            };
+
+            // whenever you click a chat
+            cloneChat.addEventListener("click", () => {
+                for (const otherChats in document.querySelectorAll(".chat-box")) {
+                    otherChats.classList.remove("active");                
                 };
 
-                // whenever you click a chat
-                cloneChat.addEventListener("click", () => {
-                    for (const otherChats in document.querySelectorAll(".chat-box")) {
-                        otherChats.classList.remove("active");                
-                    };
-
-                    cloneChat.classList.add("active");
-                    document.getElementById("header-content").textContent = this.recentChats[0][i].username;
+                cloneChat.classList.add("active");
+                document.getElementById("header-content").textContent = this.recentChats[0][i].username;
 
 
 
 
-                    //!!!
-                    // IF NO CHAT HISTORY, LOAD 5 MOST RECENT MESSAGES
-                    //!!!
+                //!!!
+                // IF NO CHAT HISTORY, LOAD 5 MOST RECENT MESSAGES
+                //!!!
 
 
 
-                    var length = this.newChatQueues.get(this.recentChats[0][i].user_id).length
+                var chat = this.newChatQueues.get(this.recentChats[0][i].user_id)
 
-                    // get received messages not uploaded to the chat.
-                    if (length > 0) {
-                        currentNode = this.newChatQueues.get(this.recentChats[0][i].user_id).getFront()
-                        while (currentNode.getNext() !== null) {
+                // get received messages not uploaded to the chat.
+                if (chat.length > 0) {
+                    currentNode = this.newChatQueues.get(chat).getFront()
+                    while (currentNode.getNext() !== null) {
+                        if (clientObject.getData()[1] == 0) {
+                            clientObject.addSentMessageElement(currentNode.getData());
+                        } else {
                             clientObject.addReceivedMessageElement(currentNode.getData());
-                            currentNode = currentNode.getNext();
                         };
+
+                        currentNode = currentNode.getNext();
                     };
-                });
-                
-                cloneChat.getElementsByClassName("message-preview")[0].textContent = `${messagePreviewSender}${this.recentChats[1][i].message}`;
-                chatContainer.appendChild(cloneChat);
-
-
-
-            }
-        } else {
-
+                };
+            });
+            
+            cloneChat.getElementsByClassName("message-preview")[0].textContent = `${messagePreviewSender}${this.recentChats[1][i].message}`;
+            chatContainer.appendChild(cloneChat);
         };
-    }
-
-    // finally getting into some concrete web changes here
+    };
     
 }
-
-// EVENT LOOP ???
-// EVERY x seconds, get the "previous" timestamp and run a function
-// CHECK FOR:
-// FRIEND REQS
-// MESSAGES
 
 const clientObject = new Client(id);
 
