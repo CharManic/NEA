@@ -1,5 +1,7 @@
 /// QUEUE CLASS : STORING MESSAGES FOR TRANSMISSION AT FIRST AVAILABILITY
 
+export {Queue};
+
 class Struct {
     #front;
     #rear;
@@ -36,14 +38,24 @@ class Queue extends Struct {
         super(pMaxLength);
     }
 
+
+    // Defines iteration over the Queue.
+    *[Symbol.iterator]() {
+        let node = this.getFront();
+        while (node) {
+            yield node.getData();
+            node = node.getNext
+        }
+    }
+
     enqueue(pData) {
         // check for full queue
         // consider deleting first message / popup ?????
         if (this.length === this.maxLength) {
-            throw new Error("LengthError: Queue length cannot be greater than Queue.maxSize.");
+            throw new Error("LengthError: Queue length cannot be greater than Queue.maxLength.");
         }
         
-        newNode = Node(pData);
+        const newNode = new Node(pData);
 
         // check for empty queue / typical case
         if (this.length === 0) {
@@ -54,7 +66,7 @@ class Queue extends Struct {
             this.setRear(newNode);
             }
         
-        this.size ++;        
+        this.length ++;        
     }
 
     dequeue() {
@@ -73,67 +85,67 @@ class Queue extends Struct {
             this.setFront(front.getNext())
         }
 
-        this.size --;
-        return front;
+        this.length --;
+        return front.getData();
     }
 
 }
 
 // STACK will be used for NOTIFICATIONS
-class Stack extends Struct {
-    constructor(pMaxLength) {
-        super(pMaxLength);
-    }
+// class Stack extends Struct {
+//     constructor(pMaxLength) {
+//         super(pMaxLength);
+//     }
 
-    // no-ops to allow for class to follow typical conventions
-    // setFront is not no-op to allow for use in push/pop methods
-    setRear(pRear) {}
-    getRear() {}
-    getFront() {}
+//     // no-ops to allow for class to follow typical conventions
+//     // setFront is not no-op to allow for use in push/pop methods
+//     setRear(pRear) {}
+//     getRear() {}
+//     getFront() {}
 
-    peek() {
-        return super.getFront()
-    }
+//     peek() {
+//         return super.getFront()
+//     }
 
-    push(pData) {
-        if (this.length === this.maxLength) {
-            throw new Error("LengthError: Stack length cannot be greater than Stack.maxSize.");
-        }
+//     push(pData) {
+//         if (this.length === this.maxLength) {
+//             throw new Error("LengthError: Stack length cannot be greater than Stack.maxSize.");
+//         }
         
-        newNode = Node(pData);
+//         newNode = Node(pData);
 
-        // check for empty queue / typical case
-        if (this.length === 0) {
-            this.setFront(newNode);
-            this.setRear(newNode);
-        } else {
-            this.getRear().setNext(newNode);
-            this.setRear(newNode);
-            }
+//         // check for empty queue / typical case
+//         if (this.length === 0) {
+//             this.setFront(newNode);
+//             this.setRear(newNode);
+//         } else {
+//             this.getRear().setNext(newNode);
+//             this.setRear(newNode);
+//             }
         
-        this.size ++;        
-    }
+//         this.size ++;        
+//     }
 
-    pop() {
-     // check for empty stack
-        if (this.length === 0) {
-            throw new Error("LengthError: Stack length cannot be less than 0.");
-        } 
+//     pop() {
+//      // check for empty stack
+//         if (this.length === 0) {
+//             throw new Error("LengthError: Stack length cannot be less than 0.");
+//         } 
 
-        let front = this.getFront();
+//         let front = this.getFront();
 
-        // check for single-element array / typical case
-        if (this.length === 1) {
-            this.setFront(undefined);
-        } else {
-            this.setFront(front.getNext())
-        }
+//         // check for single-element array / typical case
+//         if (this.length === 1) {
+//             this.setFront(undefined);
+//         } else {
+//             this.setFront(front.getNext())
+//         }
 
-        this.size --;
-        return front;  
-    }
+//         this.size --;
+//         return front;  
+//     }
 
-}
+// }
 
 class Node {
     #data;

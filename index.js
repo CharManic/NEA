@@ -2,11 +2,7 @@
 // ------------------------- 
 
 // Websocket Connection
-const socket = new WebSocket('ws://localhost:80');
-
-// Exports
-export let id;
-export let authUsername;
+const socket = new WebSocket('wss://localhost:80');
 
 // Buttons
 let loginButton = document.getElementById("loginButton");
@@ -16,7 +12,7 @@ let signUpButton = document.getElementById("signUpButton");
 signUpButton.addEventListener("click", createAccount);
 
 // Error Messages
-let errorElements = [document.getElementById("error-container"), document.getElementById("error")];
+const errorElements = [document.getElementById("error-container"), document.getElementById("error")];
 
 
 // Event Listeners
@@ -32,13 +28,14 @@ socket.addEventListener('message', (event) => {
         // Check if an error has occured at the TEMPWS server.
         // Start up the main page if one hasn't.
         if (!sentData.error) {
-            id = sentData.id;
-            username = sentData.username;
+            sessionStorage.setItem("id", sentData.id);
+            sessionStorage.setItem("username", sentData.username);
+            socket.close();
             window.open("/index.html", "_self");
 
         } else {
-            errorElements[1].innerHTML = sentData.error;
-            errorElements[0].classList.toggle("error-visible");
+            errorElements[1].textContent = sentData.error;
+            errorElements[0].classList.add("error-visible");
         };
     };
 });
@@ -50,9 +47,11 @@ async function authenticate() {
      * If not, an error label is made visible.
      */
 
+    errorElements[0].classList.add("error-visible");
+
     // Get user details.
-    let username = document.getElementById("username").textContent;
-    let password = document.getElementById("password").textContent;
+    let username = document.getElementById("username").value;
+    let password = document.getElementById("password").value;
     
     // Check whether username and password have been entered.
     if (username && password) {
@@ -65,8 +64,8 @@ async function authenticate() {
 
     } else {
         // Displays blank field error.
-        errorElements[1].innerHTML = "Please do not leave any blank fields.";
-        errorElements[0].classList.toggle("error-visible");
+        errorElements[1].textContent = "Please do not leave any blank fields.";
+        errorElements[0].classList.add("error-visible");
     };
 };
 
@@ -77,10 +76,12 @@ async function createAccount() {
      * Any errors will similarly stop the process and display an error label.
      */
 
+    errorElements[0].classList.add("error-visible");
+
     // Get user details.
-    let username = document.getElementById("username").textContent;
-    let password = document.getElementById("password").textContent;
-    let passwordMatch = document.getElementById("confirm-password").textContent;
+    let username = document.getElementById("username").value;
+    let password = document.getElementById("password").value;
+    let passwordMatch = document.getElementById("confirm-password").value;
     
     // Check to see if all fields have data.  
     if (username && password && passwordMatch) {
@@ -88,7 +89,9 @@ async function createAccount() {
         // Check if user has correctly entered their password twice.
         if (password === passwordMatch) {
             // Sends a message to the TEMPWS server with user details to create account.
-            await socket.send(JSON.stringify({
+
+            // test buttons immediately after button press !
+            socket.send(JSON.stringify({
                 code: 1,
                 username: username,
                 password: password
@@ -96,14 +99,14 @@ async function createAccount() {
 
         } else {
             // Displays password matching error.
-            errorElements[1].innerHTML = "Passwords must match.";
-            errorElements[0].classList.toggle("error-visible");
+            errorElements[1].textContent = "Passwords must match.";
+            errorElements[0].classList.add("error-visible");
         };
     
     } else {
         // Displays blank field error.
-        errorElements[1].innerHTML = "Please do not leave any blank fields.";
-        errorElements[0].classList.toggle("error-visible");
+        errorElements[1].textContent = "Please do not leave any blank fields.";
+        errorElements[0].classList.add("error-visible");
     };
 };
 
@@ -114,8 +117,8 @@ window.toggleSignUp = function () {
     
     loginElements.forEach(element => {
         // Toggle classes to make Login elements invisible and Sign Up ones visible (and vice versa).
-        element.classList.toggle("visible");
-        element.classList.toggle("hidden");
+        element.classList.add("visible");
+        element.classList.add("hidden");
     });        
 };
 
