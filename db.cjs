@@ -3,11 +3,11 @@
 
 // Imports
 const mysql = require("mysql2/promise");
-import "dotenv/config";
+require("dotenv").config();
 
 // Exports
 
-export {ClientQuery};
+module.exports = {ClientQuery};
 
 // Database Connection
 const connection = mysql.createPool({
@@ -38,15 +38,15 @@ class ClientQuery {
          */
 
         // Checks whether username has already been taken.
-        var userExists = this.getFriendId(username);
-        if (userExists) {
+        var userExists = await this.getFriendId(username);
+        if (userExists.length) {
             return ("User already exists.");
 
         } else {
             // Adds a row to the table with several parameters.
-            var query2 = `INSERT INTO users (username, passwordHash) VALUES (?, ?, ?)`;
+            var query2 = `INSERT INTO users (username, passwordHash) VALUES (?, ?)`;
             await connection.query(query2, [username, digest]);
-            const [userId] = await this.getFriendId(username);
+            const userId = await this.getFriendId(username);
             return userId;
         };
     };
@@ -60,8 +60,9 @@ class ClientQuery {
 
         // Checks whether a user with the inputted username exists in the table.
         var query1 = `SELECT user_id, passwordHash FROM users WHERE username = ?`;
-        const [user] = await connection.query(query1, [username]);
-    
+        var [user] = await connection.query(query1, [username]);
+        user = user[0].user_id;
+
         if (!user.length) {
             return(["User does not exist."]);
         };
@@ -80,30 +81,15 @@ class ClientQuery {
 
     };
 
-    // getFriendsList() {
-    //     /**
-    //      * Returns the user's first 10 friends by username.
-    //      */
+    async storePublicKey(key) {
+        var query = `UPDATE users SET public_key = ? WHERE user_id = ?`;
+        await connection.query(query, [key, this.getId()]);
+    };
 
-    //     var query = `SELECT username FROM users WHERE user_id IN
-    //                 (SELECT friend_id FROM friends WHERE user_id = ? 
-    //                 UNION SELECT user_id FROM friends WHERE friend_id = ?) 
-    //                 ORDER BY username LIMIT 10`;
-        
-    //     connection.query(query, [this.getId()]);
-    // };
-
-    // getSentFriendRequests() {
-    //     /**
-    //      * Gets the five most recent users that the user has requested.
-    //      */
-
-    //     var query = `SELECT username FROM users WHERE user_id IN 
-    //                  (SELECT friend_id FROM friend_requests WHERE user_id = ?) 
-    //                  ORDER BY sent_at DESC LIMIT 5`;
-
-    //     return connection.query(query, [this.getId()]);
-    // };
+    async getPublicKey(friendId) {
+        var query = `SELECT public_key FROM users WHERE user_id = ?`;
+        return (await connection.query(query, [this.getId()]))[0].public_key;
+    };
 
     async getReceivedFriendRequests() {
         /**
@@ -145,8 +131,8 @@ class ClientQuery {
         
         // Checks to see if request is mutual.
         var [req] = await connection.query(query1, [friendId, this.getId()])
-        if (req) {
-            
+        
+        if (req.length === 2) {
             // Removes friend requests.
             var query2 = `DELETE FROM friend_requests WHERE (user_id = ? AND friend_id = ?) OR (user_id = ? AND friend_id = ?)`;
             await connection.query(query2, [friendId, this.getId(), this.getId(), friendId]);
@@ -156,7 +142,7 @@ class ClientQuery {
             await connection.query(query3, [this.getId(), friendId].sort((a, b) => a - b));
 
             // Creates a new thread.
-            this.createThread(this.getId(), friendId)
+            await this.createThread(this.getId(), friendId)
             return true;
 
         } else {
@@ -183,7 +169,7 @@ class ClientQuery {
                      WHERE sender.user_id = ? AND recipient.user_id = ?`;
         
         const [thread] = await connection.query(query, [senderId, recipientId])
-        return thread; 
+        return thread[0].thread_id; 
     };
     
     async createThread(senderId, recipientId) {
@@ -196,9 +182,8 @@ class ClientQuery {
         
         var query2 = `INSERT INTO thread_members VALUES (?,?), (?,?)`;
         
-        await connection.query(query1, [threadId]);
-        var [thread] = await this.getThread(senderId, recipientId);
-        await connection.query(query2, [thread[0].thread_id, senderId, thread[0].thread_id, recipientId]);
+        const [threadId] = (await connection.query(query1)).insertId;
+        await connection.query(query2, [threadId, senderId, threadId, recipientId]);
     };
     
     async removeThread(senderId, recipientId) {
@@ -208,7 +193,7 @@ class ClientQuery {
          */
         var query1 = `DELETE FROM threads WHERE thread_id = ?`;
 
-        await connection.query(query1, [this.getThread(senderId,recipientId)[0].thread_id])
+        await connection.query(query1, [this.getThread(senderId,recipientId)[0]])
     }
 
     async updateMessages(senderId, recipientId, message, iv) {
@@ -218,9 +203,9 @@ class ClientQuery {
          */
 
         var threadId = await this.getThread(senderId, recipientId);
-        var messageId = this.getLastMessageId(threadId) + 1;
+        var messageId = (await this.getLastMessageId(threadId)) + 1;
         var query1 = `INSERT INTO messages (thread_id, user_id, message_id, iv, message_content) 
-                     VALUES (?, ?, ?, ?)`;
+                     VALUES (?, ?, ?, ?, ?)`;
         
         await connection.query(query1, [threadId, senderId, messageId, iv, message]);
     };
@@ -228,25 +213,23 @@ class ClientQuery {
     async getLastMessageId(threadId) {
         /**
          * Gets the ID of the last message sent in a thread.
-         * If no messages has been sent yet, set it equal to -1
+         * If no messages has been sent yet, set it equal to 0
          * Takes in the ID of the current thread.
          * Returns the last messageId where possible.
          */
         
-        var query1 = `SELECT MAX(message_id) FROM messages 
-                     WHERE thread_id = ?
-                     ORDER BY sent_at DESC
-                     LIMIT 1`;
+        var query1 = `SELECT MAX(message_id) AS message_id FROM messages 
+                     WHERE thread_id = ?;`
         var [id] = await connection.query(query1, [threadId]);
-        if (id.length === null) {
-            return -1;
+        if (id[0].message_id === null) {
+            return 0;
         };
-        return id[0].messageId;
+        return id[0].message_id;
     };
 
     async getRecentMessages(senderId, recipientId) {
         /**
-         * Gets the 5 most recent messages between two users.
+         * Gets the 25 most recent messages between two users.
          * Takes in the ID of the user and that of the recipient.
          * Returns the result of the query as it comes.
          */
@@ -255,23 +238,23 @@ class ClientQuery {
                      ORDER BY message_id DESC
                      LIMIT 25`;
         
-        const [messages] = await connection.query(query, [this.getThread(senderId, recipientId)])
+        const [messages] = await connection.query(query, [(await this.getThread(senderId, recipientId))])
         return messages;
     };
 
-    async getLastMessageAndSender(senderId, recipientId) {
+    async getTimeOfLastMessage(senderId, recipientId) {
         /**
          * Gets the last message between two users and who sent it.
          * Takes in the ID of the user and that of the recipient.
          * Returns the result of the query as it comes.
          */
-        var query = `SELECT message_content, user_id, iv FROM messages
-                     WHERE messages.thread_id IN ?
+        var query = `SELECT sent_at FROM messages
+                     WHERE messages.thread_id = ?
                      ORDER BY message_id DESC
                      LIMIT 1`;
         
-        const [message] = await connection.query(query, [this.getThread(senderId, recipientId)]) 
-        return message;
+        const [time] = await connection.query(query, [(await this.getThread(senderId, recipientId))]) 
+        return time;
     };
     
     // for area on site on the left of the screen - list of chats!!
@@ -308,11 +291,9 @@ class ClientQuery {
     };
 
     async getFriendId(username) {
-
-
         var query = `SELECT user_id FROM users WHERE username = ?`;
-        const [id] = connection.query(query, [username]);
-        return id;
+        const [id] = await connection.query(query, [username]);
+        return id[0].user_id;
 
     };
 
@@ -325,40 +306,6 @@ class ClientQuery {
         await connection.query(query, [this.getId(), friendId, friendId, this.getId()]);
 
     };
-
-    async getRegisteredDates(recipientId) {
-        /**
-         * Get the dates when the user and the recipient registered for the platform.
-         * Used for encryption.
-         * Takes in the ID of the recipient.
-         */
-
-        var query = `SELECT registered_at, user_id FROM users WHERE user_id = ? OR user_id = ? ORDER BY user_id`;
-        const [dates] = await connection.query(query, [this.getId(), recipientId]);
-        return dates;
-    };
-
-    async addSessionKey(key, senderId, recipientId) {
-        var threadId = this.getThread(senderId, recipientId);
-        var query = `UPDATE threads SET encrypted_key = ? WHERE thread_id = ?`;
-        await connection.query(query, [key, threadId]);
-    };
-
-    async getSessionKey(senderId, recipientId) {
-        var threadId = this.getThread(senderId, recipientId);
-        var query = `SELECT encrypted_key FROM threads WHERE thread_id = ?`;
-        return (await connection.query(query, [threadId]));
-    };
-
-    async checkMissingKeys(senderId) {
-        var query = `SELECT recipient.user_id FROM threads 
-                     JOIN thread_members sender ON sender.thread_id = threads.thread_id
-                     JOIN thread_members recipient ON recipient.thread_id = threads.thread_id
-                     WHERE sender.user_id = ? AND recipient.user_id <> sender.user_id
-                     AND threads.encrypted_key IS NULL`;
-        const [users] = await connection.query(query, [senderId]);
-        return users;
-    }
 
 };
 

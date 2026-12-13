@@ -5,27 +5,12 @@
 import {WebSocketServer} from "ws";
 import {ClientQuery} from "./db.cjs";
 import {createHash, randomBytes} from "node:crypto";
-import {appendFileSync} from "node:fs";
 import "dotenv/config";
+require("./db.cjs");
 
 // Environmental Variables
 const dhPrime = BigInt(process.env.PRIME);
 const dhBase = BigInt(process.env.BASE);
-
-// Initialises a key for global use in encrypting keys for storage on the backend.
-// This is to try and uphold E2EE (End to End Encryption).
-// ONLY NEEDS TO BE WRITTEN ONCE !!
-
-if (!process.env.SYSTEM_KEY) {
-    appendFileSync(".env", `SYSTEM_KEY=${randomBytes(32).toString("hex")}`);
-};
-
-// TEMPWS: used for logging in and authenticating.
-const tempws = new TempServer(80);
-
-
-// WSS: used for all authenticated user communications.
-const wss = new MainServer(8080);
 
 
 class BaseServer {
@@ -40,7 +25,7 @@ class BaseServer {
             const sentData = JSON.parse(data);
             this.handleData(ws, sentData);
         });
-        ws.on("close", ws => this.onClose());
+        ws.on("close", ws => this.onClose(ws));
     };
     
     handleData(ws, sentData) {};
@@ -66,7 +51,7 @@ class TempServer extends BaseServer {
                 this.userLogin(ws, sentData);
                 break;
             case 1:
-                this,userSignUp(ws, sentData);
+                this.userSignUp(ws, sentData);
             };
     };
 
@@ -76,7 +61,7 @@ class TempServer extends BaseServer {
            
         // Checks whether user is valid: Only returns the error label if not (length = 1).
         if (userInformation.length === 2) {
-            this.socketCall({
+            this.socketCall(ws, {
                 code: 0,
                 id: userInformation[1],
                 username: sentData.username
@@ -84,16 +69,16 @@ class TempServer extends BaseServer {
 
         } else {
             // error has occurred !!!!
-            this.socketCall({
+            this.socketCall(ws, {
                 code: 0,
                 error: userInformation[0]
             });
         };
     };
 
-    userSignUp(ws, sentData) {
+    async userSignUp(ws, sentData) {
         var passwordDigest = createHash("sha256").update(sentData.password).digest("hex"); 
-        var id = this.tempQuery.createUser(sentData.username, passwordDigest);
+        var id = await this.tempQuery.createUser(sentData.username, passwordDigest);
         
         // Checks to see whether the Username is taken (if so, ID is the error label).
         if (typeof id !== "number") {
@@ -120,10 +105,9 @@ class MainServer extends BaseServer {
         this.queries = new Map();
     };
 
-    sendUser(userId, data) {
-        const socket = clients.get(userId);
-        if (socket && socket.readyState === WebSocket.OPEN) {
-            socket.send(JSON.stringify(data));
+    socketCall(ws, userId, data) {
+        if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify(data));
             return true;
         } else {
             return false;
@@ -147,7 +131,7 @@ class MainServer extends BaseServer {
                 this.connectionOpen(ws, sentData);
                 break;
             case 112:
-                this.dhSwitchKeys(ws, sentData);
+                this.dhFetchKey(ws, sentData);
                 break;
             case 113:
                 this.newMessage(ws, sentData);
@@ -159,17 +143,10 @@ class MainServer extends BaseServer {
                 this.deleteFriendRequest(ws, sentData);
                 break;
             case 116:
-                this.editChatList(ws, sentData)
+                this.editChatList(ws, sentData);
                 break;
             case 117:
-                this.getDecryptionInfo(ws, sentData);
-                break;
-            case 118:
-                this.storeSessionKey(ws, sentData);
-                break;
-            case 119:
-                this.getSessionKey(ws, sentData);
-                break;
+                this.storePublicKey(ws,sentData);
             case 121:
                 this.removeFriend(ws, sentData);    
                 break;
@@ -181,46 +158,26 @@ class MainServer extends BaseServer {
     async connectionOpen(ws, sentData) {
         // Upon connecting for the first time, add objects to the maps.
         ws.userId = sentData.senderId;
-        clients.set(ws.userId, ws);
-        queries.set(ws.userId, new ClientQuery(senderId));
+        this.clients.set(ws.userId, ws);
+        this.queries.set(ws.userId, new ClientQuery(ws.userId));
 
         // Get Diffie Hellman parameters.
         sentData.prime = this.dhPrime.toString();
         sentData.base = this.dhBase.toString();
 
-        // check for any missing session keys ! 
-
-        for (const friend of (await this.queries.get(ws.userId).checkMissingKeys(ws.userId))) {
-                if (this.clients.has(friend.user_id)) {
-                    
-                    // Start DH on user's device.
-                    this.sendUser(ws.userId, {
-                        code: 111,
-                        recipientId: friend.user_id,
-                        reqReceived: true
-                    });
-                    
-                    // Start DH on recipient's device.
-                    this.sendUser(friend.user_id, {
-                        code: 111,
-                        recipientId: ws.userId
-                    });
-                };
-            };
-
-        this.sendUser(ws.userId, sentData);
+        this.socketCall(ws, ws.userId, sentData);
     };
 
-    dhSwitchKeys(ws, sentData) {
-        let recipientId = sentData.recipientId;
-        this.sendUser(recipientId, sentData);
+    async dhFetchKey(ws, sentData) {
+        sentData.publicKey = await this.queries.get(ws.userId).getPublicKey(sentData.friendId);
+        this.socketCall(ws, senderId, sentData);
     };
 
     async newMessage(ws, sentData) {
         let message = sentData.message;
         let recipientId = sentData.recipientId;
         
-        this.sendUser(recipientId, sentData);
+        this.socketCall(ws, recipientId, sentData);
         await this.queries.get(ws.userId).updateMessages(ws.userId, recipientId, message, sentData.iv);
     };
 
@@ -228,9 +185,9 @@ class MainServer extends BaseServer {
         let recipientId;
 
         if (!sentData.recipientId) {
-            recipientId = (await this.queries.get(ws.userId).getFriendId(sentData.username))[0]?.user_id;
+            recipientId = (await this.queries.get(ws.userId).getFriendId(sentData.username))[0].user_id;
             if (!recipientId) {
-                this.sendUser(ws.userId, {
+                this.socketCall(ws, ws.userId, {
                     code: 120,
                     error: "Invalid ID."
                 });
@@ -242,7 +199,7 @@ class MainServer extends BaseServer {
         let newFriend = await this.queries.get(ws.userId).addFriendRequest(recipientId);
         
         if (newFriend === "Request already sent.") {
-            this.sendUser(ws.userId, {
+            this.socketCall(ws, ws.userId, {
                 code: 120,
                 idExists: false,
                 error: newFriend
@@ -255,21 +212,21 @@ class MainServer extends BaseServer {
             if (this.clients.has(recipientId)) {
                 
                 // Start DH on user's device.
-                this.sendUser(ws.userId, {
+                this.socketCall(ws, ws.userId, {
                     code: 111,
                     recipientId: recipientId,
                     reqReceived: true
                 });
                 
                 // Start DH on recipient's device.
-                this.sendUser(recipientId, {
+                this.socketCall(ws, recipientId, {
                     code: 111,
                     recipientId: ws.userId
                 });
             };
         } else {
-            sentData.username = await this.queries.get(ws.userId).getUserNames(ws.userId);
-            this.sendUser(recipientId, sentData);
+            sentData.username = (await this.queries.get(ws.userId).getUserNames(ws.userId))[0].username;
+            this.socketCall(ws, recipientId, sentData);
         };
     };
 
@@ -278,52 +235,30 @@ class MainServer extends BaseServer {
     };
 
     async editChatList(ws, sentData) {
-        var [chats] = await this.queries.get(ws.userId).getRecentChatUser(ws.userId);
+        var chats = await this.queries.get(ws.userId).getRecentChatUser(ws.userId);
         var recentMessages = [];
 
         // Gets the most recent messages for the respective chats, who sent them, and their IVs.
 
-        for (const i of chats) {
-            let [username] = await this.queries.get(ws.userId).getUserNames(i.user_id);
-            let [lastUser] = await this.queries.get(ws.userId).getLastMessageAndSender(ws.userId, i.user_id);
+        for (const chat of chats) {
+            let username = await this.queries.get(ws.userId).getUserNames(chat.user_id);
+            let lastUser = await this.queries.get(ws.userId).getTimeOfLastMessage(ws.userId, chat.user_id);
             recentMessages.push({
-                userId: i.user_id,
+                userId: chat.user_id,
                 username: username[0].username,
-                lastMessage: lastUser.message_content,
-                lastSenderId: lastUser.user_id,
-                iv: lastUser.iv
+                sentAt: lastUser[0].sent_at
             });
         };
         
-        this.sendUser(ws.userId, {
+        this.socketCall(ws, ws.userId, {
             code: 116,
             recentMessages
         });
     };
 
-    async getDecryptionInfo(ws, sentData) {
-        var dates = await this.queries.get(ws.userId).getRegisteredDates(sentData.recipientId);
-        dates = [dates[0].registered_at, dates[1].registered_at];
-        
-        this.sendUser(ws.userId, {
-            code: 117,
-            dates: dates,
-            systemKey: process.env.SYSTEM_KEY
-        });
-    };
-
-    async storeSessionKey(ws, sentData) {
-        await this.queries.get(ws.userId).addSessionKey(sentData.key, ws.userId, sentData.recipientId);
-        this.sendUser(sentData,JSON.stringify(sentData));
-    };
-
-    async getSessionKey(ws, sentData) {
-        var key =  queries.get(ws.userId).getSessionKey(queries.get(ws.userId, sentData.recipientId));
-        this.sendUser(ws.userId, {
-            code: 119,
-            encryptedKey: key
-        });
-    };
+    async storePublicKey(ws, sentData) {
+        await this.queries.get(ws.userId).storePublicKey(sentData.key);
+    }
 
     async removeFriend(ws, sentData) {
         await this.queries.get(ws.userId).removeFriend(sentData.friendId);
@@ -331,11 +266,18 @@ class MainServer extends BaseServer {
     };
 
     async recentMessages(ws,sentData) {
-        var messages = await queries.get(ws.userId).getRecentMessages(ws.userId, sentData.recipientId);             
-        this.sendUser(ws.userId, {
-            code: 119,
+        var messages = await this.queries.get(ws.userId).getRecentMessages(ws.userId, sentData.recipientId);             
+        this.socketCall(ws, ws.userId, {
+            code: 122,
             messages: messages
         });
     };
 };
 
+
+// TEMPWS: used for logging in and authenticating.
+const tempws = new TempServer(80);
+
+
+// WSS: used for all authenticated user communications.
+const wss = new MainServer(8080);

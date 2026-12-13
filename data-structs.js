@@ -44,7 +44,7 @@ class Queue extends Struct {
         let node = this.getFront();
         while (node) {
             yield node.getData();
-            node = node.getNext
+            node = node.getNext();
         }
     }
 

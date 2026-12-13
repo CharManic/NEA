@@ -57,7 +57,7 @@ socket.addEventListener("open", async () => {
         code: 110,
         senderId: clientObject.getId()
     });
-
+    clientObject.generatePower();
     await clientObject.initialiseChatList();
 });
 
@@ -81,10 +81,6 @@ socket.addEventListener ("message", (event) => {
 
     /// rework ???
 
-    if (code === 111) {
-        clientObject.keyGeneration(sentData.recipientId);
-    };
-
     if (code === 112) {
         clientObject.fetchedKey = sentData.publicKey;
     };
@@ -103,7 +99,6 @@ socket.addEventListener ("message", (event) => {
 
     // prob not secure but ok
     if (code === 117) {
-        clientObject.dates = sentData.dates;
         clientObject.systemKey = sentData.systemKey;
     };
 
@@ -144,6 +139,8 @@ class Client {
         this.username = sessionStorage.getItem("username")
         this.p;
         this.b;
+        this.publicKey;
+
 
         // Eventloop attributes
         this.previousTimestamp = Date.now();
@@ -178,103 +175,60 @@ class Client {
         });
     } 
 
+    async generatePower() {
+        let isValid = false;
+        let power = 0;
+  
+        while (!isValid) {
+            powerBytes = crypto.getRandomValues(new Uint8Array(16))
+            power = 0n
+            for (let byte of powerBytes) {
+                power = (power * 256n) + BigInt(byte);
+            }
+
+            if ((power < this.p - 1) && (power > 1)) {
+                isValid = true;
+            };
+        };
+
+        localStorage.setItem("privateNumber", power.toString());
+
+        this.publicKey = this.modPow(this.b, power, this.p);
+
+        await this.socketRequest({
+            code: 117,
+            senderId: this.getId(),
+            key: publicKey.toString()
+        });
+
+    };
+
+
     async keyGeneration(friendId) {
         // SESSION KEY GENERATION
         // automatic when friend req has been accepted
 
         friendId = Number(friendId);
 
-        let isValid = false;
-        let power = 0;
-        // bound it from 2 to p - 2 ???
-            while (!isValid) {
-                power = BigInt("0x" + crypto.getRandomValues(new Uint8Array(16)).toString("hex"));
-                if ((power < this.p - 1) && (power > 1)) {
-                    isValid = true;
-                };
-            };
-
-        let publicKey = this.modPow(this.b, power, this.p);
-        
-        // send public key
+        // fetch friend's public key
         await this.socketRequest({
             code: 112,
             senderId: this.getId(),
             recipientId: friendId,
-            key: publicKey.toString()
+            key: this.publicKey.toString()
         });
 
-        let privateKey = this.modPow(BigInt(this.fetchedKey), power, this.p);
+        let privateKey = this.modPow(BigInt(this.fetchedKey), BigInt(localStorage.getItem("privateNumber")), this.p);
             
-        let [sessionKey] = await crypto.subtle.digest(SHA-256, (new TextEncoder().encode(privateKey)));
-
-
-        if (this.getId() > friendId) {
-            var storageKey = this.getStorageKey(friendId);
-
-            var encryptedKey = this.encrypt(sessionKey, storageKey, "albatross123");
-            
-            this.keys.set(friendId, sessionKey);
-            
-            await this.socketRequest({
-                code: 118,
-                senderId: this.getId(),
-                recipientId: friendId,
-                key: encryptedKey
-            });
-
-            privateKey = "";
-            this.fetchedKey = "";
-        };
-    };
-
-
-
-
-
-
-
-    /// FINISH ERROR CHECKING
-
-    /// FIGURE OUT STORAGE KEY ARRAYBUFFER LOGISTICS !!!!!!
-
-
-
-
-
-
-
-    async getStorageKey(friendId) {
-        await this.socketRequest({
-                code: 117,
-                senderId: this.getId(),
-                recipientId: friendId,
-        });
-        
-        friendId = Number(friendId);
-        var storageHash = createHash("sha3-256");
-        var hashId;
-        var hashDate;
-
-        if (this.getId() < friendId) {
-            hashId = this.getId();
-            hashDate = this.dates.find(date => date.user_id === friendId).registered_at;
-        } else {
-            hashId = friendId;
-            hashDate = this.dates.find(date => date.user_id === this.getId()).registered_at;
-        };
-
-        var storageKey = storageHash.update(`${clientObject.systemKey}|${hashId}|${hashDate}`).digest("hex");
-        clientObject.systemKey = 0;
-
-        return storageKey;
+        let sessionKey = await crypto.subtle.digest("SHA-256", (new TextEncoder().encode(privateKey)));
+        this.keys.set(friendId, sessionKey);
     };
     
     async encrypt(message, pSessionKey, iv) {
         let key = await crypto.subtle.importKey("raw", pSessionKey, {name: "AES-GCM"}, false, ["encrypt"]);
 
         let data = new TextEncoder().encode(message)
-        const [cipher] = await crypto.subtle.encrypt({name: "AES-GCM", iv}, key, data);
+        const cipher = await crypto.subtle.encrypt({name: "AES-GCM", iv}, key, data);
         let encryptedMessage = new Uint8Array(cipher);
 
         return btoa((new TextDecoder("utf8")).decode(encryptedMessage));
@@ -285,7 +239,7 @@ class Client {
 
         let cipher = Uint8Array.from(atob(encryptedMessage), character => character.charCodeAt(0));
         let data = new TextEncoder().encode(cipher);
-        const [plain] = await crypto.subtle.decrypt({name: "AES-GCM", iv}, key, data);
+        const plain = await crypto.subtle.decrypt({name: "AES-GCM", iv}, key, data);
     
         return new TextDecoder("utf8").decode(plain);
 
@@ -293,18 +247,17 @@ class Client {
 
     async receivedMessage(friendId, encryptedMessage, iv) {
         
-        var storageKey = await this.getStorageKey(friendId);
+        if (this.keys.has(friendId)) {
+            var sessionKey = this.keys.get(friendId);
+        } else {
+            this.keyGeneration(friendId);
+            var sessionKey = this.keys.get(friendId);
+        };
 
-        await this.socketRequest({
-                code: 119,
-                senderId: this.getId(),
-                recipientId: friendId,
-        });
-
-        var sessionKey = this.decrypt(this.encryptedKey, storageKey, "albatross123");
-        this.encryptedKey = "";
         var message = this.decrypt(encryptedMessage, sessionKey, iv);
         
+        const chatBox = document.getElementsByClassName("active")[0];
+        document.getElementById("chat-list").prepend(chatBox);
         
         // chat history
         if (this.chatHistory(friendId).loaded) {
@@ -394,18 +347,18 @@ class Client {
 
         this.chatHistory(friendId).messages.enqueue({message, fromMe: true});
 
-        // CHECK HOW TO RECOVER SENT MESSAGES !!!
-        // Scroll to latest message
-
-        
+        const chatBox = document.getElementsByClassName("active")[0];
+        document.getElementById("chat-list").prepend(chatBox);
 
         document.getElementById("message-input").placeholder = "Type a message...";
 
-        var storageKey = this.getStorageKey(friendId);
-        // we need the initial key !
-        var sessionKey = this.decrypt(this.encryptedKey, storageKey, "albatross123");
-        this.encryptedKey = "";
-        // FIND OUT HOW TO GET THIS TO WORK BETTER !!!
+        
+        if (this.keys.has(friendId)) {
+            var sessionKey = this.keys.get(friendId);
+        } else {
+            this.keyGeneration(friendId);
+             var sessionKey = this.keys.get(friendId);
+        }
         var iv = crypto.getRandomValues(new Uint8Array(16));
         
         const encryptedMessage = encrypt(message, sessionKey, iv);
@@ -485,8 +438,8 @@ class Client {
         // unfriending somebody will:
         // 
 
-        var chatBox = document.querySelector(`[data-id="${friendId}"]`);
-        chatBox.classList.toggle("active");
+        var chatBox = document.getElementsByClassName("active")[0];
+        chatBox.classList.remove("active");
         
         if(chatBox.nextSibling) {
             chatBox.nextSibling.classList.toggle("active");

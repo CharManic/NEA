@@ -6,6 +6,7 @@ CREATE TABLE users (
 user_id INT AUTO_INCREMENT PRIMARY KEY NOT NULL,
 username VARCHAR(50) NOT NULL UNIQUE,
 passwordHash VARCHAR(255) NOT NULL,
+public_key VARCHAR(617) NOT NULL,
 registered_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -45,7 +46,6 @@ CREATE TABLE threads (
 -- Similarly to the Users table, the thread_id increments itself automatically.
 thread_id INT AUTO_INCREMENT PRIMARY KEY,
 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-encrypted_key TEXT NULL
 );
 
 -- Thread Members Table
