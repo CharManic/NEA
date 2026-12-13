@@ -57,7 +57,11 @@ socket.addEventListener("open", async () => {
         code: 110,
         senderId: clientObject.getId()
     });
-    clientObject.generatePower();
+
+
+    if (localStorage.getItem("privateNumber") === null) {
+        clientObject.generatePublicKey();
+    }
     await clientObject.initialiseChatList();
 });
 
@@ -175,7 +179,7 @@ class Client {
         });
     } 
 
-    async generatePower() {
+    async generatePublicKey() {
         let isValid = false;
         let power = 0;
   
