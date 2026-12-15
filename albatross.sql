@@ -1,3 +1,5 @@
+-- albatross.sql File
+-- Data Definition Language (DDL) script used to demonstrate database structure.
 
 -- Users Table
 CREATE TABLE users (
@@ -7,6 +9,7 @@ user_id INT AUTO_INCREMENT PRIMARY KEY NOT NULL,
 username VARCHAR(50) NOT NULL UNIQUE,
 passwordHash VARCHAR(255) NOT NULL,
 public_key VARCHAR(617) NOT NULL,
+key_salt VARCHAR(24),
 registered_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -26,7 +29,6 @@ FOREIGN KEY (friend_id) REFERENCES users(user_id),
 CHECK (user_id < friend_id)
 );
 
-
 -- Friend Requests Table
 CREATE TABLE friend_requests (
 user_id INT,
@@ -45,7 +47,7 @@ CREATE TABLE threads (
 
 -- Similarly to the Users table, the thread_id increments itself automatically.
 thread_id INT AUTO_INCREMENT PRIMARY KEY,
-created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 -- Thread Members Table
@@ -65,8 +67,6 @@ thread_id INT,
 user_id INT,
 message_id INT,
 PRIMARY KEY (thread_id, message_id),
-
--- "ON DELETE CASCADE" (see above)
 FOREIGN KEY (thread_id) REFERENCES threads(thread_id) ON DELETE CASCADE,
 FOREIGN KEY (user_id) REFERENCES users(user_id),
 
