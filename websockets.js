@@ -5,7 +5,7 @@
 // Imports
 // --------------------
 
-import {WebSocketServer} from "ws";
+import {WebSocketServer, WebSocket} from "ws";
 import {ClientQuery} from "./db.cjs";
 import {createHash} from "node:crypto";
 import "dotenv/config";
@@ -281,6 +281,7 @@ class MainServer extends BaseServer {
          */
 
         await this.queries.get(ws.userId).storePublicKey(sentData.key);
+        this.socketCall(ws, ws.userId, {code: 2});
     };
 
     async newMessage(ws, sentData) {
@@ -430,6 +431,7 @@ class MainServer extends BaseServer {
 
     async storeSalt(ws, sentData) {
         await this.queries.get(ws.userId).storeSalt(ws.userId, sentData.salt);
+        this.socketCall(ws, ws.userId, {code: 2});
     };
 };
 

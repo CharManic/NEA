@@ -257,7 +257,7 @@ class Client {
                 salt: this.salt,
             });  
 
-            this.salt = bytes;
+            this.saltBytes = bytes;
         } else {
             this.saltBytes = Uint8Array.from(atob(this.salt), char => char.charCodeAt(0));
         };
@@ -278,10 +278,6 @@ class Client {
             // Shift the power up by 1 byte.
             power = (power * 256n) + BigInt(byte);
         }
-
-        if ((power < this.p - 1n) && (power > 1n)) {
-            isValid = true;
-        };
         
         power = (power % (this.p -3n)) + 2n;
 
@@ -305,7 +301,6 @@ class Client {
             senderId: this.getId(),
             key: this.publicKey.toString()
         });
-
     };
 
     async keyGeneration(friendId) {
@@ -326,8 +321,6 @@ class Client {
             senderId: this.getId(),
             recipientId: friendId,
         });
-
-        console.log(this.secret, this.fetchedKey);
 
         // Calcuates c^d mod p (c = friend's this.publicKey, d = user's this.publicKey, p = this.p).
         // This key is identical on both clients' devices.
@@ -383,6 +376,7 @@ class Client {
         console.log(sessionKey);
         iv = Uint8Array.from(Object.values(iv));
 
+        console.log("KEY:", sessionKey);
         // Encrypts the data with AES-256. Returns an ArrayBuffer.
         const cipher = await crypto.subtle.encrypt({name: "AES-GCM", iv}, sessionKey, data);
         
@@ -400,12 +394,13 @@ class Client {
 
         console.log(typeof encryptedMessage, encryptedMessage);
         
-        iv = Uint8Array.from(Object.values(iv));
+        iv = new Uint8Array(iv);
         
         // Converts the given string into a byte array.
 
         let cipher = Uint8Array.from(atob(encryptedMessage), char => char.charCodeAt(0));
         
+        console.log("KEY:", sessionKey);
         // Decrypts the data with AES-256. Returns an ArrayBuffer.
         const plain = await crypto.subtle.decrypt({name: "AES-GCM", iv}, sessionKey, cipher);
     
@@ -458,20 +453,20 @@ class Client {
         } else {
             // If the user is not, add them to newChatQueues.
             if(!this.newChatQueues.has(friendId)) {
-                this.newChatQueues.set(friendId, Queue(10000));
+                this.newChatQueues.set(friendId, new Queue(10000));
             };
             this.newChatQueues.get(friendId).enqueue(message);
             console.log("queue:", this.newChatQueues.get(friendId));
             let messagePreview;
             // Checks for any new messages.
-            if (this.newChatQueues.get(friendId).length === 0) {
+            if (this.newChatQueues.get(String(friendId)).length === 0) {
                 
                 // If not, display the text below.
                 messagePreview = "No new messages.";
             } else {
 
                 // If so, display how many new messages there are.
-                messagePreview = `+${this.newChatQueues.get(String(chat.userId)).length} new messages.`;
+                messagePreview = `+${this.newChatQueues.get(String(friendId)).length} new messages.`;
             };
             chatBox.getElementsByClassName("message-preview")[0].textContent = messagePreview;
         };
@@ -523,7 +518,7 @@ class Client {
             senderId: this.getId(),
             recipientId: friendId,
             message: encryptedMessage,
-            iv: iv
+            iv: iv.buffer
         });
     };
 
@@ -722,7 +717,7 @@ class Client {
         for (let message of recentMessages) {
             const fromMe = (message.userId === this.getId());
             let text = await this.decrypt(message.message_content, this.keys.get(friendId), message.iv);
-            history.message.enqueue({text, fromMe});
+            history.messages.enqueue({text, fromMe});
         };
 
         history.loaded = true;
