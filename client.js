@@ -67,7 +67,7 @@ document.getElementById("signout-button").addEventListener("click", () => {
     sessionStorage.clear();
     socket.close();
     clientObject.chatHistory = [];
-    clientObject.keys.clear = [];
+    clientObject.keys.clear();
 
     // Open the login window.
     window.location.replace("/login-screen.html", "_self");
@@ -518,7 +518,7 @@ class Client {
             senderId: this.getId(),
             recipientId: friendId,
             message: encryptedMessage,
-            iv: iv.buffer
+            iv: Array.from(iv)
         });
     };
 
@@ -699,7 +699,9 @@ class Client {
         
         // If this has already occurred, or DH hasn't happened yet, do nothing.
         if (history.loaded) {return};
-        if (!this.fetchedKey) {return};
+        if (!this.keys.has(String(friendId))) {
+            await this.keyGeneration(friendId);
+        };
 
         // Gets messages.
         await this.socketRequest({
@@ -717,7 +719,7 @@ class Client {
         for (let message of recentMessages) {
             const fromMe = (message.userId === this.getId());
             let text = await this.decrypt(message.message_content, this.keys.get(friendId), message.iv);
-            history.messages.enqueue({text, fromMe});
+            history.messages.enqueue({message: text, fromMe});
         };
 
         history.loaded = true;

@@ -431,7 +431,7 @@ class MainServer extends BaseServer {
 
     async storeSalt(ws, sentData) {
         await this.queries.get(ws.userId).storeSalt(ws.userId, sentData.salt);
-        this.socketCall(ws, ws.userId, {code: 2});
+        this.socketCall(ws, ws.userId, {code: 12});
     };
 };
 

@@ -298,7 +298,7 @@ class ClientQuery {
         var query1 = `INSERT INTO messages (thread_id, user_id, message_id, iv, message_content) 
                      VALUES (?, ?, ?, ?, ?)`;
         
-        await connection.query(query1, [threadId, senderId, messageId, iv, message]);
+        await connection.query(query1, [threadId, senderId, messageId, Buffer,from(iv), message]);
     };
 
     async getLastMessageId(threadId) {
@@ -330,7 +330,7 @@ class ClientQuery {
                      ORDER BY message_id`;
         
         const [messages] = await connection.query(query, [(await this.getThread(senderId, recipientId))])
-        return messages;
+        return messages.map(message => ({...message, iv: Array.from(message.iv)}));
     };
 
 
