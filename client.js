@@ -717,7 +717,8 @@ class Client {
 
         // Iterates through the retrieved data, decrypting messages and flagging whether they were sent by the user.
         for (let message of recentMessages) {
-            const fromMe = (message.userId === this.getId());
+            const fromMe = ((message.user_id) === String(this.getId()));
+            console.log("fromMe:", fromMe);
             let text = await this.decrypt(message.message_content, this.keys.get(friendId), message.iv);
             history.messages.enqueue({message: text, fromMe});
         };
@@ -778,6 +779,7 @@ class Client {
 
             // Displays chat history.
             for (let message of this.chatHistory(String(chat.userId))?.messages ?? []) {
+                console.log("message: ", message);
                 if (message.fromMe) {
                     this.addSentMessageElement(message.message);
                 } else {

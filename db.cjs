@@ -298,7 +298,7 @@ class ClientQuery {
         var query1 = `INSERT INTO messages (thread_id, user_id, message_id, iv, message_content) 
                      VALUES (?, ?, ?, ?, ?)`;
         
-        await connection.query(query1, [threadId, senderId, messageId, Buffer,from(iv), message]);
+        await connection.query(query1, [threadId, senderId, messageId, Buffer.from(iv), message]);
     };
 
     async getLastMessageId(threadId) {
